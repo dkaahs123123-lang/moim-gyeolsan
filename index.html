@@ -229,6 +229,17 @@ legend { font-family: var(--display); font-weight: 700; padding: 0 6px; }
     <div class="pb-cell total"><span class="pb-k">현재 잔액</span><span class="pb-v" id="sumClose">0</span></div>
   </section>
 
+  <div id="inappBar" class="notice warn" hidden>
+    <span id="inappText">카카오톡 안에서는 문서·PDF·엑셀 파일을 받을 수 없습니다. 크롬(아이폰은 사파리)으로 열어 주세요. 입력한 내용도 함께 옮겨집니다.</span>
+    <button type="button" class="btn small" id="btnOpenExternal">크롬·사파리로 열기</button>
+  </div>
+  <div id="moveBar" class="notice" hidden>
+    <span>카카오톡에서 입력한 내용을 가져왔습니다. 이 기기에 이미 다른 내용이 있습니다.</span>
+    <span class="toolbar">
+      <button type="button" class="btn small" id="btnMoveUse">가져온 내용으로 바꾸기</button>
+      <button type="button" class="btn small ghost" id="btnMoveKeep">지금 내용 그대로 두기</button>
+    </span>
+  </div>
   <div id="exampleBar" class="notice" hidden>
     <span>지금 보이는 내용은 사용법을 보여 주는 <b>예시 자료</b>입니다.</span>
     <button type="button" class="btn small" id="btnClearExample">예시 지우고 시작하기</button>
@@ -1079,6 +1090,54 @@ var Core = (function () {
     }).then(null, function () { }).then(setSaveState);
   }
 
+  /* ---------- 카카오톡 등 앱 안 브라우저: 파일 받기가 막혀 있어 크롬·사파리로 넘긴다 ---------- */
+  var UA = navigator.userAgent || '', forceInapp = /[?&]inapp=kakao/.test(location.search);
+  var isKakao = forceInapp || /KAKAOTALK/i.test(UA);
+  var isInapp = !cap.inViewer && (isKakao || /NAVER\(inapp|Instagram|FBAN|FBAV|Line\/|BAND\/|DaumApps|everytimeApp|; wv\)/i.test(UA));
+  function b64url(bytes) { var s = '', i; for (i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function unb64url(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; var b = atob(s), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+  function packState() {
+    var raw = new TextEncoder().encode(JSON.stringify(st));
+    if (!window.CompressionStream) return Promise.resolve('j' + b64url(raw));
+    return new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()
+      .then(function (buf) { return 'z' + b64url(new Uint8Array(buf)); }, function () { return 'j' + b64url(raw); });
+  }
+  function unpackState(s) {
+    var kind = s.charAt(0), bytes = unb64url(s.slice(1));
+    var p = kind === 'z' ? new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : Promise.resolve(new TextDecoder().decode(bytes));
+    return p.then(function (txt) { return normalize(JSON.parse(txt)); });
+  }
+  function hasRealData(s) { return !!s && !s.example && !!(s.tx.length || s.members.length || s.org.name); }
+  function openExternal() {
+    var base = location.href.split('#')[0].replace(/([?&])inapp=kakao&?/, '$1').replace(/[?&]$/, '');
+    var go = function (hash) {
+      if (isKakao) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(base + hash); return; }
+      $('inappText').textContent = '이 앱 안에서는 파일을 받을 수 없습니다. 화면 오른쪽 위(또는 아래)의 메뉴에서 "다른 브라우저로 열기"를 눌러 주세요. 먼저 "모임 정보" 탭에서 백업을 받을 수 없으니, 입력은 크롬·사파리에서 해 주세요.';
+    };
+    if (!hasRealData(st)) return go('');
+    packState().then(function (p) { go('#move=' + p); }, function () { go(''); });
+  }
+  function setupInapp() {
+    if (forceInapp) window.moimPack = packState;   /* 시험용(?inapp=kakao) */
+    if (!isInapp) return;
+    $('inappBar').hidden = false;
+    if (!isKakao) { $('btnOpenExternal').hidden = true; $('inappText').textContent = '이 앱 안에서는 문서·PDF·엑셀 파일을 받을 수 없습니다. 화면의 메뉴(⋮ 또는 ···)에서 "다른 브라우저로 열기"를 눌러 크롬이나 사파리로 열어 주세요.'; }
+    var once = false; try { once = sessionStorage.getItem('moim-ext-tried') === '1'; sessionStorage.setItem('moim-ext-tried', '1'); } catch (e) { }
+    if (isKakao && !once && !hasRealData(st) && !forceInapp) setTimeout(openExternal, 300);   /* 처음 열 때는 바로 크롬·사파리로 */
+  }
+  function receiveMove() {
+    var m = /^#move=([jz][A-Za-z0-9_-]+)$/.exec(location.hash || '');
+    if (!m) return;
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { }
+    unpackState(m[1]).then(function (incoming) {
+      if (!hasRealData(incoming)) return;
+      if (!hasRealData(st)) { st = incoming; st.example = false; touch(); renderAll(); toast('카카오톡에서 입력한 내용을 옮겨 왔습니다. 이제 파일 받기도 됩니다.'); return; }
+      $('moveBar').hidden = false;
+      $('btnMoveUse').onclick = function () { st = incoming; st.example = false; touch(); renderAll(); $('moveBar').hidden = true; toast('가져온 내용으로 바꿨습니다.'); };
+      $('btnMoveKeep').onclick = function () { $('moveBar').hidden = true; };
+    }, function () { toast('카카오톡에서 옮겨 온 내용을 읽지 못했습니다. 카카오톡에서 다시 "크롬·사파리로 열기"를 눌러 주세요.'); });
+  }
+
   /* ---------- 공통 ---------- */
   var toastTimer;
   function toast(msg) { var t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 4200); }
@@ -1099,6 +1158,11 @@ var Core = (function () {
   }
   function fileBase() { return (st.org.name || '모임').replace(/[\\\/:*?"<>|()]/g, '').trim().replace(/\s+/g, '_') || '모임'; }
   function saveFile(name, data) {
+    if (isInapp) {
+      $('inappBar').hidden = false; $('inappBar').scrollIntoView({ block: 'center' });
+      toast(isKakao ? '카카오톡 안에서는 파일을 받을 수 없습니다. 노란 칸의 "크롬·사파리로 열기"를 눌러 주세요. 입력한 내용도 함께 옮겨집니다.' : '이 앱 안에서는 파일을 받을 수 없습니다. 메뉴에서 "다른 브라우저로 열기"를 눌러 주세요.');
+      return Promise.resolve();
+    }
     return ready.then(function () {
       if (cap.downloads) {
         return cap.downloads.save({ filename: name, data: data }).then(function () { toast('"' + name + '" 파일을 저장했습니다.'); }, function (e) {
@@ -1635,7 +1699,11 @@ var Core = (function () {
 
   st = loadLocal() || example();
   bind();
+  $('btnOpenExternal').addEventListener('click', openExternal);
   renderAll();
+  receiveMove();
+  window.addEventListener('hashchange', receiveMove);
+  setupInapp();
   var ready = initCaps();
 })();
 
