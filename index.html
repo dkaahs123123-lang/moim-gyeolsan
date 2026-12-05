@@ -890,7 +890,7 @@ var Core = (function () {
         var k = String(w.text || '').replace(/[^가-힣]/g, '');
         return k && name.replace(/\s/g, '').indexOf(k) >= 0 && w.confidence < 60;
       });
-      if (weak || (name.replace(/[^가-힣]/g, '').length < 2 && !/\d{2,}/.test(name))) warn.unshift('이름');
+      if (weak || (name.replace(/[^가-힣]/g, '').length < 2 && !/\d{2,}/.test(name)) || /[가-힣]\d{1,2}$/.test(name)) warn.unshift('이름');   /* 이름 끝 숫자 1~2개는 손글씨 흔적인 경우가 많다 */
       out.push({ date: date, memo: name, dep: dep || '', wd: wd || '', bal: b == null ? '' : b,
         note: warn.length ? warn.join('·') + ' 확인' : '' });
     });
