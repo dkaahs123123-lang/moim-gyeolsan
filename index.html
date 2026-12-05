@@ -889,7 +889,7 @@ var Core = (function () {
   /* ---------- 무료 글자 인식(로그인 없이) 결과를 거래 줄로 정리 ----------
      통장 한 줄: "20251104 40정이미화 ₩10,000 ₩1,726,859 11506" / 출금은 "… ₩65,000 시장방앗간 ₩1,731,859 …"
      입금·출금은 잔액이 늘었는지 줄었는지로 가린다. */
-  var MONEY = /(?:[\\₩#¥W*]\s?)?\d{1,3}(?:(?:\s?[,.]\s?|\s)\d{3}(?!\d))+|[\\₩#¥]\s?\d{1,3}(?![\d,.])/g;
+  var MONEY = /(?:[\\₩#¥W*]\s?)?\d{1,3}(?:(?:\s?[,.]{1,2}\s?|\s)\d{3}(?!\d))+|[\\₩#¥]\s?\d{1,3}(?![\d,.])/g;
   function moneyVal(s) { return num(String(s).replace(/[^\d]/g, '')); }
   var LEAD = /^[\s|\[\]{}()「」『』〈〉<>,.:;'"“”`~!_\-]+/;
   function cleanMemo(s) {
@@ -906,8 +906,9 @@ var Core = (function () {
     var carried = null, rows = [];
     input.forEach(function (li) {
       var ln = String(li.text || '').replace(/\r?\n$/, '');
-      if (/이\s*[월원]\s*잔|월\s*잔\s*액/.test(ln) && carried == null) {
-        var cm = ln.match(MONEY); if (cm) carried = moneyVal(cm[cm.length - 1]);
+      var head = /이\s*[월원]\s*잔|월\s*잔\s*액|계\s*좌\s*번\s*호/.test(ln) && !/20\d{2}\s*(0[1-9]|1[0-2])\s*(0[1-9]|[12]\d|3[01])/.test(ln);
+      if (head) {                                                         /* 이월잔액(계좌번호 줄): 첫 거래보다 앞에 있는 것만 쓴다 (뒷장 머리는 무시) */
+        var cm = ln.match(MONEY); if (cm && carried == null && !rows.length && moneyVal(cm[cm.length - 1]) >= 1000) carried = moneyVal(cm[cm.length - 1]);
         return;
       }
       var dm = ln.match(/(20\d{2})\s*(0[1-9]|1[0-2])\s*(0[1-9]|[12]\d|3[01])/);
@@ -923,11 +924,34 @@ var Core = (function () {
     var CODE = /^[\s|\[\]{}()「」<>,.:;'"`~!_\-]*\d{2,3}\s*[가-힣][\s|\[\]{}「」:;.,]*/, coded = rows.filter(function (r) { return CODE.test(r.head); }).length;
     var strip = rows.length >= 3 && coded >= rows.length * 0.6;
     function same(x, y) { return x != null && y != null && x === y; }
-    /* 잔액 흐름으로 입금·출금 판단, 잘못 읽은 잔액·빠진 줄 보정 */
+    function dist(p, q) {                                                  /* 두 숫자열이 몇 글자 다른가 (넣기·빼기·바꾸기) */
+      var d = [], i, j; for (i = 0; i <= p.length; i++) { d[i] = [i]; } for (j = 0; j <= q.length; j++) d[0][j] = j;
+      for (i = 1; i <= p.length; i++) for (j = 1; j <= q.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1));
+      return d[p.length][q.length];
+    }
+    function looksLike(c, b) {                                             /* 계산한 잔액 c 를 b 로 잘못 읽었다고 볼 수 있나 */
+      if (b == null || c < 0) return false;
+      var cs = String(c), bs = String(b);
+      if (cs === bs) return true;
+      if (bs.length >= 3 && bs.length < cs.length && cs.indexOf(bs) === 0) return true;      /* 뒷자리가 잘림: 2,258,203 → 2,258 */
+      if (bs.length >= 4 && bs.length < cs.length && cs.slice(-bs.length) === bs) return true; /* 앞자리가 잘림 */
+      return Math.abs(cs.length - bs.length) <= 1 && dist(cs, bs) <= 1;                    /* 한 글자만 다름 */
+    }
+    /* 이월잔액이 첫 거래와 안 맞으면(숫자가 잘려 읽힘 등) 첫 거래로 바로잡고, 아예 엉뚱하면 버린다 */
+    if (carried != null && rows.length && rows[0].bal != null && rows[0].amt) {
+      var f0 = rows[0], c1 = f0.bal - f0.amt, c2 = f0.bal + f0.amt;
+      var firstBad = looksLike(carried + f0.amt, f0.bal) || looksLike(carried - f0.amt, f0.bal);   /* 이월잔액은 맞고 첫 줄 잔액이 잘린 경우 */
+      if (carried !== c1 && carried !== c2 && !firstBad) {
+        if (looksLike(c1, carried)) carried = c1; else if (looksLike(c2, carried)) carried = c2;
+        else if (Math.abs(carried - f0.bal) > Math.max(f0.bal, carried) * 0.5) carried = null;
+      }
+    }
+    /* 잔액 흐름으로 입금·출금 판단. 읽은 잔액은 앞 줄(계산)·뒷 줄(다음 잔액)과 맞춰 보고 고친다. */
     var prev = carried, lastDate = '', out = [];
-    rows.forEach(function (r) {
+    rows.forEach(function (r, idx) {
       var memo = cleanMemo(strip ? r.head.replace(CODE, '') : r.head), after = cleanMemo(r.mid), dep = 0, wd = 0, warn = [];
-      var a = r.amt, b = r.bal;
+      var a = r.amt, b = r.bal, nx = rows[idx + 1];
+      function nextOk(c) { return !!(nx && nx.bal != null && nx.amt && Math.abs(nx.bal - c) === nx.amt); }
       /* 금액과 잔액이 한 덩어리로 붙어 읽힌 경우: 숫자를 나눠 이전 잔액과 맞는 조합을 찾는다 */
       if (b == null && prev != null && String(a).length >= 8) {
         var s = String(a);
@@ -938,21 +962,43 @@ var Core = (function () {
           else if (h >= 100 && prev - h > 0 && (prev - h) % md === t) { a = h; b = prev - h; warn.push('잔액'); }
         }
       }
+      /* 숫자가 하나만 읽힌 경우: 그것이 잔액(또는 잔액 뒷자리)인지 본다 */
+      if (b == null && prev != null && a) {
+        var L = String(a).length, tail = prev % Math.pow(10, L), dd = a - tail, hit = null;
+        var nc = nx && nx.bal != null && nx.amt ? [nx.bal - nx.amt, nx.bal + nx.amt] : [];
+        nc.forEach(function (c) { if (hit == null && c > 0 && looksLike(c, a)) hit = c; });   /* 잔액(앞자리·뒷자리 잘림)이 다음 줄과 맞음 */
+        if (hit != null) { b = hit; a = Math.abs(b - prev); warn.push('금액'); }
+        else if (Math.abs(a - prev) <= prev * 0.5 && a !== prev) { b = a; a = Math.abs(b - prev); warn.push('금액'); }
+        else if (L >= 4 && L < String(prev).length && dd !== 0 && Math.abs(dd) <= Math.max(prev * 0.5, 100000) &&
+          (!nc.length || nextOk(prev + dd) || dd % 1000 === 0)) { b = prev + dd; a = Math.abs(dd); warn.push('금액'); }
+      }
       if (prev != null && b != null) {
-        var diff = b - prev, ad = Math.abs(diff);
-        if (a && a !== ad && String(ad).indexOf(String(a)) === 0) { a = ad; warn.push('금액'); }   /* 50,000 을 50 으로 읽은 경우 */
-        if (a && a !== ad) {
-          var mod = Math.pow(10, String(b).length);
-          if ((prev + a) % mod === b && prev + a !== b) { b = prev + a; diff = a; ad = a; warn.push('잔액'); }        /* 잔액 앞자리를 못 읽음 */
-          else if (prev - a >= 0 && (prev - a) % mod === b && prev - a !== b) { b = prev - a; diff = -a; ad = a; warn.push('잔액'); }
-          else if (a < ad && diff > 0) {                                    /* 사이에 못 읽은 입금 줄이 있음 */
-            out.push({ date: lastDate, memo: '(사진에서 못 읽은 줄)', dep: ad - a, wd: '', bal: prev + ad - a, note: '못 읽은 줄 확인' });
-            prev = prev + ad - a; diff = a; ad = a;
+        var ad = Math.abs(b - prev);
+        if (!(a && ad === a)) {
+          var cands = a ? [prev + a, prev - a] : [], pick = null, ci;
+          /* 금액을 못 읽었거나 안 맞고 잔액이 잘려 보이면, 다음 줄에서 거꾸로 계산한 잔액과 맞춰 본다 */
+          if (nx && nx.bal != null && nx.amt && (!a || !cands.some(function (c) { return looksLike(c, b); }))) cands = cands.concat([nx.bal - nx.amt, nx.bal + nx.amt]);
+          if (!nextOk(b)) {
+            for (ci = 0; ci < cands.length && pick == null; ci++) if (looksLike(cands[ci], b)) pick = cands[ci];
+            for (ci = 0; ci < cands.length && pick == null; ci++) if (cands[ci] >= 0 && nextOk(cands[ci])) pick = cands[ci];
           }
+          if (pick != null) { b = pick; warn.push('잔액'); }
+          else if (a && (String(ad).indexOf(String(a)) === 0 || String(a).indexOf(String(ad)) >= 0 ||
+            (dist(String(a), String(ad)) <= 1 && !(a < ad && b > prev && nextOk(b))))) { a = ad; warn.push('금액'); } /* 금액을 잘못 읽음 (적게 읽혔고 잔액이 늘었으면 빠진 입금 줄로 본다) */
+          else if (a && nextOk(b)) {                                       /* 잔액이 다음 줄과 맞음 → 사이에 못 읽은 줄이 있음 */
+            var g1 = b - (prev + a), g2 = b - (prev - a), gap = Math.abs(g1) <= Math.abs(g2) ? g1 : g2;
+            if (gap !== 0 && Math.abs(gap) <= Math.max(prev, b) * 0.5) {
+              out.push({ date: lastDate, memo: '(사진에서 못 읽은 줄)', dep: gap > 0 ? gap : '', wd: gap < 0 ? -gap : '', bal: prev + gap, note: '못 읽은 줄 확인' });
+              prev = prev + gap;
+            } else { a = ad; warn.push('금액'); }
+          }
+          else if (!a) a = ad;
+          else warn.push('금액');
         }
+        ad = Math.abs(b - prev);
         if (!a || a > Math.max(b, prev)) a = ad;
-        if (a !== ad) warn.push('금액');
-        if (diff >= 0) dep = a; else wd = a;
+        if (a !== ad && warn.indexOf('금액') < 0) warn.push('금액');
+        if (b - prev >= 0) dep = a; else wd = a;
       } else if (after && /[가-힣]{2}/.test(after) && !/[가-힣]{2}/.test(memo)) wd = a; else dep = a;
       if (b != null) prev = b; else if (prev != null) prev = prev + dep - wd;
       var date = r.date;
@@ -1309,20 +1355,84 @@ var Core = (function () {
     session_expired: '로그인이 풀렸습니다. 다시 로그인한 뒤 눌러 주세요.', invalid_json: '사진을 읽었지만 표로 정리하지 못했습니다. 한 장씩 다시 시도해 주세요.',
     refused: '이 사진은 읽을 수 없습니다. 통장 거래 면이 잘 보이게 찍어 주세요.' };
   /* 로그인 없이: 이 컴퓨터 안에서 글자를 읽는 무료 인식기(Tesseract). 사진은 밖으로 보내지 않는다. */
-  function prepImage(file) {
+  /* 사진 손질: (1) 기본 흑백 — 반듯한 사진에 가장 좋음  (2) 기울기 바로잡기 + 그림자 지우기 — 핸드폰으로 찍은 사진용 */
+  function loadImage(file) {
     return new Promise(function (ok, no) {
       var url = URL.createObjectURL(file), img = new Image();
       img.onload = function () {
         var s = Math.min(2, 3600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
         cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
         var g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, cv.width, cv.height);
-        var d = g.getImageData(0, 0, cv.width, cv.height), a = d.data;
-        for (var i = 0; i < a.length; i += 4) { var y = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]; var v = y > 150 ? 255 : y < 90 ? 0 : (y - 90) * 255 / 60; a[i] = a[i + 1] = a[i + 2] = v; }
-        g.putImageData(d, 0, 0); URL.revokeObjectURL(url); ok(cv);
+        URL.revokeObjectURL(url); ok(cv);
       };
       img.onerror = function () { URL.revokeObjectURL(url); no(new Error('image')); };
       img.src = url;
     });
+  }
+  function copyCanvas(src) { var cv = document.createElement('canvas'); cv.width = src.width; cv.height = src.height; cv.getContext('2d').drawImage(src, 0, 0); return cv; }
+  function grayOf(cv) {
+    var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data, n = cv.width * cv.height, g = new Float32Array(n);
+    for (var i = 0, j = 0; j < n; i += 4, j++) g[j] = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    return g;
+  }
+  function boxMean(g, w, h, r) {
+    var I = new Float64Array((w + 1) * (h + 1)), x, y;
+    for (y = 0; y < h; y++) { var s = 0; for (x = 0; x < w; x++) { s += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + s; } }
+    var m = new Float32Array(w * h);
+    for (y = 0; y < h; y++) { var y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+      for (x = 0; x < w; x++) { var x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+        m[y * w + x] = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((y1 - y0) * (x1 - x0)); } }
+    return m;
+  }
+  function putGray(cv, v) {
+    var g = cv.getContext('2d'), d = g.createImageData(cv.width, cv.height), a = d.data;
+    for (var j = 0, i = 0; j < v.length; j++, i += 4) { a[i] = a[i + 1] = a[i + 2] = v[j]; a[i + 3] = 255; }
+    g.putImageData(d, 0, 0); return cv;
+  }
+  function prepBasic(src) {
+    var cv = copyCanvas(src), g = cv.getContext('2d'), d = g.getImageData(0, 0, cv.width, cv.height), a = d.data;
+    for (var i = 0; i < a.length; i += 4) { var y = 0.3 * a[i] + 0.59 * a[i + 1] + 0.11 * a[i + 2]; var v = y > 150 ? 255 : y < 90 ? 0 : (y - 90) * 255 / 60; a[i] = a[i + 1] = a[i + 2] = v; }
+    g.putImageData(d, 0, 0); return cv;
+  }
+  function skewAngle(cv) {
+    var s = Math.min(1, 700 / cv.width), w = Math.round(cv.width * s), h = Math.round(cv.height * s), sm = document.createElement('canvas');
+    sm.width = w; sm.height = h; sm.getContext('2d').drawImage(cv, 0, 0, w, h);
+    var g = grayOf(sm), m = boxMean(g, w, h, Math.max(4, Math.round(w / 40))), pts = [], x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var k = y * w + x; if (g[k] < m[k] * 0.8) pts.push(x - w / 2, y - h / 2); }
+    var best = 0, bestScore = -1;
+    for (var a = -6; a <= 6.001; a += 0.25) {
+      var t = a * Math.PI / 180, c = Math.cos(t), sn = Math.sin(t), bins = new Float32Array(h * 2);
+      for (var i = 0; i < pts.length; i += 2) { var yy = Math.round(-pts[i] * sn + pts[i + 1] * c + h); if (yy >= 0 && yy < bins.length) bins[yy]++; }
+      var sc = 0; for (i = 1; i < bins.length; i++) { var dl = bins[i] - bins[i - 1]; sc += dl * dl; }
+      if (sc > bestScore) { bestScore = sc; best = a; }
+    }
+    return best;
+  }
+  function rotateCanvas(cv, deg) {
+    if (Math.abs(deg) < 0.2) return copyCanvas(cv);
+    var t = deg * Math.PI / 180, w = cv.width, h = cv.height, W = Math.ceil(Math.abs(w * Math.cos(t)) + Math.abs(h * Math.sin(t))), H = Math.ceil(Math.abs(w * Math.sin(t)) + Math.abs(h * Math.cos(t)));
+    var out = document.createElement('canvas'); out.width = W; out.height = H; var g = out.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.translate(W / 2, H / 2); g.rotate(-t); g.drawImage(cv, -w / 2, -h / 2); return out;
+  }
+  function prepPhone(src) {
+    var cv = rotateCanvas(src, skewAngle(src)), w = cv.width, h = cv.height, g = grayOf(cv);
+    var m = boxMean(g, w, h, Math.max(15, Math.round(Math.max(w, h) / 45))), v = new Uint8ClampedArray(w * h);
+    for (var k = 0; k < g.length; k++) { var r = g[k] / Math.max(1, m[k]); v[k] = Math.max(0, Math.min(255, (r - 0.55) / 0.4 * 255)); }
+    return putGray(cv, v);
+  }
+  function turn90(src, cw) {
+    var cv = document.createElement('canvas'); cv.width = src.height; cv.height = src.width; var g = cv.getContext('2d');
+    g.translate(cv.width / 2, cv.height / 2); g.rotate((cw ? 90 : -90) * Math.PI / 180); g.drawImage(src, -src.width / 2, -src.height / 2); return cv;
+  }
+  /* 읽은 결과가 얼마나 그럴듯한지: 잔액 흐름이 맞는 줄이 많을수록 높은 점수 */
+  function selfScore(lines) {
+    var p = C.parsePassbookText(lines), s = 0, bad = 0;
+    p.rows.forEach(function (r) {
+      var amtBad = r.bal === '' || /금액|잔액|못 읽은/.test(r.note);
+      if (amtBad) { s -= 2; bad++; } else s += 2;
+      if (!/날짜/.test(r.note)) s += 1; if (!/이름/.test(r.note)) s += 1;
+    });
+    return { s: s, bad: bad, rows: p.rows.length };
   }
   function readPhotosFree(list) {
     var worker = null, texts = [], i = 0;
@@ -1338,13 +1448,36 @@ var Core = (function () {
       return worker.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
     }).then(function next() {
       if (i >= list.length || stopped) return;
-      $('busyText').textContent = '사진을 읽는 중입니다… (' + (i + 1) + ' / ' + list.length + '장)';
-      return prepImage(list[i]).then(function (cv) { return worker.recognize(cv); }).then(function (r) {
-        (r.data.lines || []).forEach(function (l) {
-          texts.push({ text: l.text, words: (l.words || []).map(function (w) { return { text: w.text, confidence: w.confidence }; }) });
+      var label = '사진을 읽는 중입니다… (' + (i + 1) + ' / ' + list.length + '장)';
+      $('busyText').textContent = label;
+      var base = selfScore(texts);                                          /* 앞 사진들까지 이어서 점수를 매긴다 (앞 장의 마지막 잔액을 알아야 함) */
+      function read(cv) {
+        return worker.recognize(cv).then(function (r) {
+          var ls = (r.data.lines || []).map(function (l) { return { text: l.text, words: (l.words || []).map(function (w) { return { text: w.text, confidence: w.confidence }; }) }; });
+          if (!ls.length) ls = String(r.data.text || '').split('\n').map(function (t) { return { text: t, words: null }; });
+          var f = selfScore(texts.concat(ls));
+          return { lines: ls, sc: { s: f.s - base.s, bad: f.bad - base.bad, rows: f.rows - base.rows } };
         });
-        if (!(r.data.lines || []).length) r.data.text.split('\n').forEach(function (t) { texts.push({ text: t, words: null }); });
-        i++; return next();
+      }
+      return loadImage(list[i]).then(function (src) {
+        var best;
+        /* 1) 기본 처리로 읽고, 잔액이 안 맞는 줄이 있으면 2) 핸드폰 사진용 처리로 다시 읽어 더 그럴듯한 쪽을 쓴다.
+           둘 다 거래 줄을 거의 못 찾으면 3) 사진이 옆으로 누운 것으로 보고 돌려서 읽는다. */
+        return read(prepBasic(src)).then(function (a) {
+          best = a;
+          if (stopped || (a.sc.bad === 0 && a.sc.rows > 0)) return;
+          $('busyText').textContent = label + ' 사진을 바로잡아 한 번 더 읽는 중…';
+          return read(prepPhone(src)).then(function (b) {
+            if (b.sc.s > best.sc.s) best = b;
+            if (stopped || best.sc.rows >= 2) return;
+            $('busyText').textContent = label + ' 사진을 돌려서 읽는 중…';
+            return read(prepPhone(turn90(src, true))).then(function (c) {
+              if (c.sc.s > best.sc.s) best = c;
+              if (stopped || best.sc.rows >= 2) return;
+              return read(prepPhone(turn90(src, false))).then(function (d) { if (d.sc.s > best.sc.s) best = d; });
+            });
+          });
+        }).then(function () { texts.push.apply(texts, best.lines); i++; return next(); });
       });
     }).then(function () {
       if (worker) worker.terminate();
