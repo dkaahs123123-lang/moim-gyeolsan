@@ -53,7 +53,69 @@ h1 { font-family: var(--display); font-size: 1.5rem; font-weight: 700; margin: 0
 .tabs { display: flex; gap: 2px; border-bottom: 2px solid var(--accent); overflow-x: auto; }
 .tab { flex: none; border: 1px solid var(--line); border-bottom: 0; background: transparent; padding: 9px 16px; cursor: pointer; color: var(--muted); font-weight: 500; }
 .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-@media (max-width: 520px) { .tab { flex: 1 1 0; padding: 9px 4px; font-size: .88rem; min-width: 0; } }
+.btn.warn-btn { background: var(--warn-bg); color: var(--warn-ink); border-color: var(--warn-ink); }
+.btn.warn-btn[aria-pressed="true"] { background: var(--warn-ink); color: var(--warn-bg); }
+#txTable.only-chk tbody tr:not(.chk):not(.bad):not(.empty) { display: none; }
+.preview.zoomed { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+#memTable th:first-child, #memTable td:first-child { position: sticky; left: 0; z-index: 1; }
+#memTable td:first-child { background: var(--surface); }
+
+/* ---------- 핸드폰 화면 ---------- */
+@media (max-width: 640px) {
+  body { font-size: 15px; }
+  input, select, textarea { font-size: 16px !important; }                 /* 아이폰에서 칸을 누를 때 화면이 확대되지 않게 */
+  .wrap { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); gap: 12px; }
+  h1 { font-size: 1.3rem; }
+  .brand p { font-size: .82rem; }
+
+  /* 탭: 화면 아래에 고정 */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; background: var(--surface); border: 0; border-top: 1px solid var(--line);
+    padding: 6px max(8px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px)); gap: 4px;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, .08); }
+  .tab { flex: 1 1 0; min-width: 0; border: 0; border-radius: 8px; padding: 11px 2px; font-size: .9rem; }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+
+  .toolbar .btn { flex: 1 1 auto; padding: 11px 12px; }
+  #btnPhoto { flex-basis: 100%; padding: 14px; font-size: 1.05rem; }
+  .hint { font-size: .82rem; }
+
+  /* 거래: 표 대신 카드 */
+  .tx-wrap { overflow: visible; background: transparent; border: 0; box-shadow: none; }
+  #txTable thead { display: none; }
+  #txTable, #txTable tbody { display: block; width: 100%; }
+  #txTable tbody tr { display: grid; grid-template-columns: 34px minmax(0, 1fr) minmax(0, 1fr) 40px;
+    grid-template-areas: "no date date del" "memo memo memo memo" "dep dep wd wd" "bal bal bal bal" "cat cat mem mem" "note note chk chk";
+    gap: 6px 8px; padding: 10px 10px 12px; margin: 0 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); }
+  #txTable tbody tr td { border: 0; padding: 0; background: transparent !important; min-width: 0; }
+  #txTable tbody tr.chk, #txTable tbody tr.bad { background: var(--warn-bg); border-color: var(--warn-ink); }
+  #txTable tbody tr.chk td.no { box-shadow: none; }
+  #txTable tbody tr.empty { display: block; padding: 22px 14px; }
+  #txTable td.no { grid-area: no; align-self: center; text-align: left; font-size: .9rem; }
+  #txTable td.no::after { display: none; }
+  #txTable .f-date { grid-area: date; } #txTable .f-memo { grid-area: memo; } #txTable .f-dep { grid-area: dep; } #txTable .f-wd { grid-area: wd; }
+  #txTable .f-bal { grid-area: bal; text-align: right; padding: 2px 2px 0; font-size: 1rem; }
+  #txTable .f-bal::before { display: inline !important; margin: 0 8px 0 0 !important; font-weight: 400; }
+  #txTable .f-bal small { display: block; }
+  #txTable tbody tr.fresh td:first-child { box-shadow: none; }
+  #txTable .f-cat { grid-area: cat; } #txTable .f-mem { grid-area: mem; } #txTable .f-note { grid-area: note; } #txTable .f-chk { grid-area: chk; }
+  #txTable .f-del { grid-area: del; justify-self: end; align-self: center; }
+  #txTable .f-memo input { font-weight: 600; }
+  #txTable td[data-label]::before { content: attr(data-label); display: block; font-size: .72rem; color: var(--muted); margin: 0 0 2px 2px; }
+  #txTable input, #txTable select { padding: 9px 8px; min-height: 42px; }
+  #txTable .del { font-size: 1.4rem; padding: 6px 10px; }
+  /* 분류·회원·메모·통장 잔액은 그 카드를 누르고 있을 때만 (메모가 있으면 메모는 늘 보임) */
+  #txTable tbody tr:not(:focus-within) .f-cat, #txTable tbody tr:not(:focus-within) .f-mem, #txTable tbody tr:not(:focus-within) .f-chk { display: none; }
+  #txTable tbody tr:not(:focus-within):not(.has-note) .f-note { display: none; }
+  #txTable tbody tr.out { opacity: .6; }
+  #txTable tbody tr.out td { opacity: 1; }
+
+  #memTable th:nth-child(2), #memTable td:nth-child(2) { display: none; }   /* 핸드폰에서는 상호 칸을 숨겨 월 칸을 넓게 */
+  #memTable tr.empty td { display: table-cell; }
+  .mon button { min-height: 42px; }
+  .passbook .pb-cell { padding: 9px 12px; }
+  .stage { gap: 10px; }
+  .preview { padding: 10px; }
+}
 .panel { display: flex; flex-direction: column; gap: 12px; }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -191,6 +253,7 @@ legend { font-family: var(--display); font-weight: 700; padding: 0 6px; }
       <button type="button" class="btn" id="btnExcel">은행 엑셀 불러오기</button>
       <button type="button" class="btn" id="btnAddRow">줄 추가</button>
       <button type="button" class="btn ghost" id="btnSort">날짜순 정렬</button>
+      <button type="button" class="btn warn-btn" id="btnOnlyChk" aria-pressed="false" hidden>확인할 줄만 보기</button>
       <input type="file" id="filePhoto" accept="image/*" multiple hidden>
       <input type="file" id="fileExcel" accept=".xlsx,.xls,.csv" hidden>
     </div>
@@ -199,8 +262,8 @@ legend { font-family: var(--display); font-weight: 700; padding: 0 6px; }
       <span class="spin" aria-hidden="true"></span><span id="busyText">읽는 중입니다…</span>
       <button type="button" class="btn small" id="btnStop">중지</button>
     </div>
-    <p class="edit-tip">거래일·적요·금액·분류·회원·메모 칸은 모두 눌러서 바로 고칠 수 있습니다. 사진에서 잘못 읽은 이름이나 날짜도 여기서 고치면 자동으로 저장되고 문서에 반영됩니다.</p>
-    <div class="tscroll">
+    <p class="edit-tip">칸을 눌러 날짜·이름·금액을 바로 고칠 수 있습니다. 고친 내용은 자동으로 저장되고 문서에 반영됩니다. 노란 줄은 꼭 통장과 비교해 주세요.</p>
+    <div class="tscroll tx-wrap">
       <table class="ledger" id="txTable">
         <thead><tr>
           <th class="c-no">번호</th><th class="c-date">거래일</th><th class="c-memo">적요</th><th class="c-amt">입금</th><th class="c-amt">출금</th>
@@ -287,6 +350,7 @@ legend { font-family: var(--display); font-weight: 700; padding: 0 6px; }
       <button type="button" class="btn small" id="btnResetEdits" hidden>고친 내용 되돌리기</button>
     </div>
     <p class="hint">금액이나 거래 이름이 틀렸다면 "거래 내역" 탭에서 고쳐야 합계와 다른 문서에도 함께 반영됩니다. 엑셀 장부는 거래 내역 기준으로 만들어지고, 미리보기에서 고친 글자는 들어가지 않습니다.</p>
+    <button type="button" class="btn" id="btnZoom" hidden>미리보기 크게 보기</button>
     <div class="preview" id="preview"><div class="stage" id="stage"></div></div>
   </section>
 </div>
@@ -923,6 +987,7 @@ var Core = (function () {
     tess: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'
   };
   var cap = { sample: null, downloads: null, ref: null, cloud: false, inViewer: !!(window.claude && window.claude.use) };
+  var onlyChk = false, zoomed = false;
   var st, docType = 'report', lastBatch = [], saveTimer = null, saving = false, pendingSave = false, ctl = null, stopped = false, touched = false;
 
   function uid() { return Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3); }
@@ -1091,34 +1156,44 @@ var Core = (function () {
       var tr0 = el('tr', 'empty'), td0 = el('td', null, '아직 거래가 없습니다. 위의 "통장 사진 읽기", "은행 엑셀 불러오기", "줄 추가" 중 하나로 시작하세요.');
       td0.colSpan = 11; tr0.appendChild(td0); body.appendChild(tr0); renderSummary(); return;
     }
+    /* 칸마다 이름표(data-label)와 자리(class)를 달아 핸드폰에서는 카드 모양으로 배치한다 */
+    function lab(td, cls, label) { td.className = (td.className ? td.className + ' ' : '') + cls; if (label) td.dataset.label = label; return td; }
     st.tx.forEach(function (t, i) {
       var tr = el('tr'); tr.dataset.id = t.id;
       tr.appendChild(el('td', 'no', String(i + 1)));
-      tr.appendChild(inputCell(t, 'date', null, 'date'));
-      tr.appendChild(inputCell(t, 'memo'));
-      tr.appendChild(inputCell(t, 'dep', 'dep'));
-      tr.appendChild(inputCell(t, 'wd', 'wd'));
-      tr.appendChild(el('td', 'bal'));
-      var tdc = el('td'), sel = el('select'); sel.id = 'tx-' + t.id + '-cat'; sel.dataset.f = 'cat'; sel.setAttribute('aria-label', '분류'); catOptions(sel, t); tdc.appendChild(sel); tr.appendChild(tdc);
+      tr.appendChild(lab(inputCell(t, 'date', null, 'date'), 'f-date'));
+      tr.appendChild(lab(inputCell(t, 'memo'), 'f-memo'));
+      tr.appendChild(lab(inputCell(t, 'dep', 'dep'), 'f-dep', '입금'));
+      tr.appendChild(lab(inputCell(t, 'wd', 'wd'), 'f-wd', '출금'));
+      tr.appendChild(lab(el('td', 'bal'), 'f-bal', '잔액'));
+      var tdc = el('td'), sel = el('select'); sel.id = 'tx-' + t.id + '-cat'; sel.dataset.f = 'cat'; sel.setAttribute('aria-label', '분류'); catOptions(sel, t); tdc.appendChild(sel); tr.appendChild(lab(tdc, 'f-cat', '분류'));
       var tdm = el('td'), ms = el('select'); ms.id = 'tx-' + t.id + '-member'; ms.dataset.f = 'member'; ms.setAttribute('aria-label', '회원');
       var o0 = el('option', null, '—'); o0.value = ''; ms.appendChild(o0);
       st.members.forEach(function (m) { var o = el('option', null, m.name || '(이름 없음)'); o.value = m.id; if (m.id === t.member) o.selected = true; ms.appendChild(o); });
-      tdm.appendChild(ms); tr.appendChild(tdm);
-      tr.appendChild(inputCell(t, 'note'));
-      tr.appendChild(inputCell(t, 'bal'));
-      var tdd = el('td'), del = el('button', 'del', '×'); del.type = 'button'; del.dataset.del = '1'; del.setAttribute('aria-label', (i + 1) + '번 줄 지우기'); tdd.appendChild(del); tr.appendChild(tdd);
+      tdm.appendChild(ms); tr.appendChild(lab(tdm, 'f-mem', '회원'));
+      tr.appendChild(lab(inputCell(t, 'note'), 'f-note', '메모'));
+      tr.appendChild(lab(inputCell(t, 'bal'), 'f-chk', '통장 잔액'));
+      var tdd = el('td'), del = el('button', 'del', '×'); del.type = 'button'; del.dataset.del = '1'; del.setAttribute('aria-label', (i + 1) + '번 줄 지우기'); tdd.appendChild(del); tr.appendChild(lab(tdd, 'f-del'));
       body.appendChild(tr);
     });
     refreshTx();
   }
   function refreshTx() {
-    var c = C.compute(st), trs = $('txBody').children;
+    var c = C.compute(st), trs = $('txBody').children, need = 0;
     c.rows.forEach(function (r, i) {
       var tr = trs[i]; if (!tr || !tr.dataset.id) return;
-      tr.className = (r.mismatch ? 'bad ' : '') + (r.inPeriod ? '' : 'out ') + (/확인/.test(r.t.note || '') ? 'chk ' : '') + (lastBatch.indexOf(r.t.id) >= 0 ? 'fresh' : '');
+      var chk = /확인/.test(r.t.note || '');
+      if (chk || r.mismatch) need++;
+      tr.className = (r.mismatch ? 'bad ' : '') + (r.inPeriod ? '' : 'out ') + (chk ? 'chk ' : '') + (r.t.note ? 'has-note ' : '') + (lastBatch.indexOf(r.t.id) >= 0 ? 'fresh' : '');
       var td = tr.children[5]; td.textContent = C.won(r.balance);
       if (r.mismatch) td.appendChild(el('small', null, '통장과 ' + C.won(Math.abs(r.balance - C.num(r.t.bal))) + ' 차이'));
     });
+    var oc = $('btnOnlyChk');
+    if (!need && onlyChk) { onlyChk = false; }
+    oc.hidden = !need && !onlyChk;
+    oc.textContent = onlyChk ? '모든 줄 보기' : '확인할 줄만 보기 (' + need + ')';
+    oc.setAttribute('aria-pressed', onlyChk ? 'true' : 'false');
+    $('txTable').classList.toggle('only-chk', onlyChk);
     renderSummary(c);
   }
   function txOf(target) { var tr = target.closest('tr'); if (!tr) return null; var id = tr.dataset.id; return st.tx.filter(function (t) { return t.id === id; })[0] || null; }
@@ -1302,7 +1377,7 @@ var Core = (function () {
     var made = 0;
     C.compute(st).rows.forEach(function (r) {
       if (!r.dep || r.cat !== '회비') return;
-      var name = (r.t.memo || '').trim(); if (!name) return;
+      var name = (r.t.memo || '').trim(); if (!name || /^\(사진에서/.test(name)) return;
       if (!have[name]) { have[name] = { id: uid(), name: name, biz: '', paid: {} }; st.members.push(have[name]); made++; }
       if (!r.t.member) r.t.member = have[name].id;
     });
@@ -1428,7 +1503,10 @@ var Core = (function () {
   }
   function fitStage() {
     var pv = $('preview'), stage = $('stage'); if ($('tab-docs').hidden) return;
-    var w = pv.clientWidth - 28, s = Math.min(1, w / 794);
+    var w = pv.clientWidth - 28, fit = Math.min(1, w / 794), s = zoomed ? 1 : fit;
+    $('btnZoom').hidden = fit >= 1;
+    $('btnZoom').textContent = zoomed ? '미리보기 화면에 맞추기' : '미리보기 크게 보기 (글자 고치기 편함)';
+    pv.classList.toggle('zoomed', zoomed && fit < 1);
     stage.style.transform = 'scale(' + s + ')';
     pv.style.height = Math.ceil(stage.offsetHeight * s + 28) + 'px';
   }
@@ -1462,8 +1540,15 @@ var Core = (function () {
     ['tx', 'members', 'org', 'docs'].forEach(function (n) { $('tab-' + n).hidden = n !== name; });
     if (name === 'tx') renderTx(); else if (name === 'members') renderMembers(); else if (name === 'org') fillOrg(); else renderPreview();
   }
+  var phone = window.matchMedia ? window.matchMedia('(max-width: 640px)') : { matches: false };
   function bind() {
-    document.querySelector('.tabs').addEventListener('click', function (e) { var b = e.target.closest('.tab'); if (b) showTab(b.dataset.tab); });
+    document.querySelector('.tabs').addEventListener('click', function (e) {
+      var b = e.target.closest('.tab'); if (!b) return;
+      showTab(b.dataset.tab);
+      if (phone.matches) window.scrollTo(0, Math.min(window.scrollY, document.querySelector('.passbook').offsetTop));   /* 핸드폰: 아래 탭을 누르면 화면 위쪽으로 */
+    });
+    $('btnOnlyChk').addEventListener('click', function () { onlyChk = !onlyChk; refreshTx(); if (phone.matches) document.getElementById('txTable').scrollIntoView({ block: 'start' }); });
+    $('btnZoom').addEventListener('click', function () { zoomed = !zoomed; fitStage(); });
     $('txBody').addEventListener('input', onTxInput);
     $('txBody').addEventListener('change', onTxChange);
     $('txBody').addEventListener('click', function (e) {
